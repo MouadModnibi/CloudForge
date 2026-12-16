@@ -9,74 +9,92 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   build:
+    name: Build application
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: "npm"
 
-      # 3. Install dependencies
       - name: Install dependencies
         run: npm ci
 
-      # 4. Build Vite application
       - name: Build application
         run: npm run build
 
-      # 5. Security audit
+  audit:
+    name: Audit dependencies
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: Security audit
         run: npm audit --audit-level=high
 
-      # 6. Build Docker image
+  docker:
+    name: Build Docker image
+    needs: [build, audit]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Build Docker image
         run: docker build -t cloudforge:${{ github.sha }} .
 
-      # 7. TEMPORARY - Debug GitHub OIDC claims
-      - name: Debug OIDC claims
-        shell: bash
-        run: |
-          TOKEN=$(curl -sSf \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" \
-            | python3 -c "import sys,json; print(json.load(sys.stdin)['value'])")
+      - name: Save Docker image
+        run: docker image save --output cloudforge-image.tar cloudforge:${{ github.sha }}
 
-          PAYLOAD=$(echo "$TOKEN" | cut -d '.' -f2)
+      - name: Upload Docker image
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudforge-image
+          path: cloudforge-image.tar
+          if-no-files-found: error
+          overwrite: true
 
-          python3 -c "
-          import base64, json
-          p='$PAYLOAD'
-          p += '=' * (-len(p) % 4)
-          claims=json.loads(base64.urlsafe_b64decode(p))
-          print('aud:', claims.get('aud'))
-          print('sub:', claims.get('sub'))
-          print('repository:', claims.get('repository'))
-          print('ref:', claims.get('ref'))
-          "
+  publish:
+    name: Publish to Amazon ECR
+    needs: docker
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
 
-      # 8. Authenticate GitHub Actions to AWS using OIDC
+    steps:
+      - name: Download Docker image
+        uses: actions/download-artifact@v4
+        with:
+          name: cloudforge-image
+
+      - name: Load Docker image
+        run: docker image load --input cloudforge-image.tar
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::845322644846:role/CloudForgeECRPushPolicy
           aws-region: eu-north-1
 
-      # 9. Login Docker to Amazon ECR
       - name: Login to Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
 
-      # 10. Tag and push Docker image to ECR
       - name: Push image to Amazon ECR
         run: |
           docker tag cloudforge:${{ github.sha }} \

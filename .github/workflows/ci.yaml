@@ -70,9 +70,28 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  trivy:
+    name: Scan Docker image with Trivy
+    needs: docker
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Docker image
+        uses: actions/download-artifact@v4
+        with:
+          name: cloudforge-image
+
+      - name: Scan for image vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          input: ${{ github.workspace }}/cloudforge-image.tar
+          scanners: vuln
+          exit-code: '0'
+
   publish:
     name: Publish to Amazon ECR
-    needs: docker
+    needs: trivy
     runs-on: ubuntu-latest
     permissions:
       id-token: write

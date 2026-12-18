@@ -4,6 +4,18 @@ CloudForge is a deployment dashboard served by Nginx. The status API reports ser
 
 ## Run locally
 
+### Docker Compose
+
+From the project root, build and start the frontend and both APIs.
+
+```sh
+docker compose up --build --wait
+```
+
+Open [http://localhost:8080](http://localhost:8080). Nginx serves the dashboard and routes `/api/status` and `/api/deployment` to the API containers. Stop the stack with `docker compose down`.
+
+### Vite development server
+
 From the project root, install the frontend dependencies with `npm ci`. Use Node.js 20.19+ (20.x) or 22.12+. Start each backend in a separate PowerShell terminal.
 
 ```powershell

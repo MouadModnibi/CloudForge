@@ -1,0 +1,39 @@
+services:
+  frontend:
+    build: .
+    ports:
+      - '127.0.0.1:8080:80'
+    environment:
+      STATUS_UPSTREAM: status:8080
+      DEPLOYMENT_UPSTREAM: deployment:8080
+    depends_on:
+      status:
+        condition: service_started
+        restart: true
+      deployment:
+        condition: service_started
+        restart: true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          wget -q -O /dev/null http://127.0.0.1/ &&
+          wget -q -O /dev/null http://127.0.0.1/api/status &&
+          wget -q -O /dev/null http://127.0.0.1/api/deployment
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  status:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: status
+
+  deployment:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE: deployment

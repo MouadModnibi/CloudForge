@@ -4,9 +4,10 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
-COPY . .
+COPY index.html vite.config.mjs ./
+COPY src ./src
 
 RUN npm run build
 
@@ -21,6 +22,9 @@ RUN apk add --no-cache --upgrade \
     'zlib>=1.4-r0'
 
 COPY --from=builder /app/dist /usr/share/nginx/html
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+
+ENV STATUS_UPSTREAM=127.0.0.1:8081 DEPLOYMENT_UPSTREAM=127.0.0.1:8082
 
 EXPOSE 80
 

@@ -158,6 +158,11 @@ body {
   100%  { transform: scale(2.2); opacity: 0; }
 }
 
+.status-hero:not([data-health="healthy"]) .check-icon,
+.status-hero:not([data-health="healthy"]) .pulse-dot {
+  visibility: hidden;
+}
+
 .pulse-dot::after {
   content: '';
   position: absolute;

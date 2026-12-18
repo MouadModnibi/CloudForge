@@ -17,12 +17,12 @@
         </svg>
         <span class="logo-text">CloudForge</span>
       </div>
-      <span class="env-badge">Production</span>
+      <span class="env-badge" id="environment-badge">CloudForge</span>
     </header>
 
     <!-- Hero status indicator -->
     <main class="main">
-      <div class="status-hero" role="status" aria-live="polite">
+      <div class="status-hero" id="hero" role="status" aria-live="polite">
         <div class="glow-ring" aria-hidden="true">
           <div class="pulse-dot" aria-hidden="true"></div>
           <svg class="check-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -30,8 +30,8 @@
               stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
-        <h1 class="status-title">Application Healthy</h1>
-        <p class="status-subtitle">CloudForge is running successfully</p>
+        <h1 class="status-title" id="status-title">Checking Services</h1>
+        <p class="status-subtitle" id="status-subtitle">Waiting for service status</p>
       </div>
 
       <!-- Detail cards -->
@@ -39,24 +39,21 @@
 
         <div class="card" role="listitem">
           <span class="card-label">Status</span>
-          <span class="card-value operational">
-            <span class="pulse-indicator" aria-hidden="true"></span>
-            Operational
-          </span>
+          <span class="card-value" id="status">—</span>
         </div>
 
         <div class="card" role="listitem">
           <span class="card-label">Environment</span>
-          <span class="card-value">Production</span>
+          <span class="card-value" id="environment">—</span>
         </div>
 
         <div class="card" role="listitem">
           <span class="card-label">Version</span>
-          <span class="card-value">v1.0.0</span>
+          <span class="card-value" id="version">—</span>
         </div>
 
         <div class="card" role="listitem">
-          <span class="card-label">Uptime</span>
+          <span class="card-label">Status Service Uptime</span>
           <span class="card-value" id="uptime">—</span>
         </div>
 
@@ -65,28 +62,13 @@
           <span class="card-value" id="last-checked">—</span>
         </div>
 
-      </div>
-
-      <!-- Pipeline row -->
-      <div class="pipeline" role="list" aria-label="Deployment pipeline stages">
-        <div class="pipeline-step" role="listitem">
-          <span class="step-label">Infrastructure</span>
-          <span class="step-check" aria-label="passed">✓</span>
+        <div class="card" role="listitem">
+          <span class="card-label">Commit</span>
+          <span class="card-value" id="commit">—</span>
         </div>
-        <div class="pipeline-arrow" aria-hidden="true">→</div>
-        <div class="pipeline-step" role="listitem">
-          <span class="step-label">Build</span>
-          <span class="step-check" aria-label="passed">✓</span>
-        </div>
-        <div class="pipeline-arrow" aria-hidden="true">→</div>
-        <div class="pipeline-step" role="listitem">
-          <span class="step-label">Security</span>
-          <span class="step-check" aria-label="passed">✓</span>
-        </div>
-        <div class="pipeline-arrow" aria-hidden="true">→</div>
-        <div class="pipeline-step" role="listitem">
-          <span class="step-label">Deployment</span>
-          <span class="step-check" aria-label="passed">✓</span>
+        <div class="card" role="listitem">
+          <span class="card-label">Deployed At</span>
+          <span class="card-value" id="deployed-at">—</span>
         </div>
       </div>
     </main>

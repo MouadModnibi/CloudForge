@@ -19,3 +19,8 @@ dist/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local infrastructure artifacts
+terraform/.terraform/
+terraform/*.tfstate*
+ansible/inventory.generated.json

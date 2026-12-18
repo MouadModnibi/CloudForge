@@ -1,0 +1,82 @@
+---
+- name: Authenticate to Amazon ECR using the instance role
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -o pipefail
+      aws ecr get-login-password --region "$AWS_REGION" |
+        docker login --username AWS --password-stdin "$ECR_REGISTRY"
+  environment:
+    AWS_REGION: '{{ cloudforge_region }}'
+    ECR_REGISTRY: '{{ cloudforge_registry }}'
+  changed_when: false
+  no_log: true
+
+- name: Pull and deploy the selected release
+  vars:
+    image: '{{ cloudforge_registry }}/{{ cloudforge_repository }}:{{ cloudforge_image_tag }}'
+    env_file: '/etc/cloudforge/{{ cloudforge_container }}.env'
+  block:
+    - name: Pull the image before replacing the current container
+      ansible.builtin.command:
+        argv: [docker, pull, '{{ image }}']
+      register: cloudforge_pull
+      changed_when: "'Downloaded newer image' in cloudforge_pull.stdout"
+
+    - name: Create the application configuration directory
+      ansible.builtin.file:
+        path: /etc/cloudforge
+        state: directory
+        mode: '0755'
+
+    - name: Configure the container environment
+      ansible.builtin.copy:
+        content: '{{ cloudforge_environment }}'
+        dest: '{{ env_file }}'
+        mode: '0644'
+      register: cloudforge_config
+
+    - name: Find the running container for this release
+      ansible.builtin.command:
+        argv:
+          - docker
+          - ps
+          - --quiet
+          - --filter
+          - 'name=^/{{ cloudforge_container }}$'
+          - --filter
+          - 'ancestor={{ image }}'
+      register: cloudforge_running
+      changed_when: false
+
+    - name: Replace the container when the release or configuration changes
+      when: cloudforge_config.changed or not cloudforge_running.stdout
+      block:
+        - name: Remove the previous container if present
+          ansible.builtin.command:
+            argv: [docker, rm, -f, '{{ cloudforge_container }}']
+          register: cloudforge_remove
+          changed_when: cloudforge_remove.rc == 0
+          failed_when: cloudforge_remove.rc != 0 and 'No such container' not in cloudforge_remove.stderr
+
+        - name: Run the application container
+          ansible.builtin.command:
+            argv:
+              - docker
+              - run
+              - --detach
+              - --name
+              - '{{ cloudforge_container }}'
+              - --restart
+              - unless-stopped
+              - --log-opt
+              - max-size=5m
+              - --log-opt
+              - max-file=2
+              - --publish
+              - '{{ cloudforge_port }}'
+              - --env-file
+              - '{{ env_file }}'
+              - --env
+              - "DEPLOYED_AT={{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+              - '{{ image }}'

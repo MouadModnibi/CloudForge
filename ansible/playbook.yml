@@ -1,0 +1,98 @@
+---
+- name: Validate the CloudForge release and inventory
+  hosts: localhost,frontend,backends
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require the frontend, both backend hosts, and a commit image tag
+      ansible.builtin.assert:
+        that:
+          - groups.get('frontend', []) == ['frontend']
+          - groups.get('backends', []) | sort == ['deployment', 'status']
+          - (cloudforge_image_tag | default('')) is match('^[0-9a-f]{40}$')
+      run_once: true
+
+- name: Prepare frontend Docker and private subnet forwarding
+  hosts: frontend
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Prepare Docker
+      ansible.builtin.import_tasks: tasks/docker.yml
+
+    - name: Install the forwarding rule tools
+      ansible.builtin.dnf:
+        name: iptables-nft
+        state: present
+
+    - name: Install the private subnet forwarding script
+      ansible.builtin.template:
+        src: frontend-nat.sh.j2
+        dest: /usr/local/sbin/cloudforge-nat
+        mode: '0755'
+      register: cloudforge_nat_script
+
+    - name: Install the forwarding service
+      ansible.builtin.copy:
+        src: cloudforge-nat.service
+        dest: /etc/systemd/system/cloudforge-nat.service
+        mode: '0644'
+      register: cloudforge_nat_service
+
+    - name: Start private subnet forwarding
+      ansible.builtin.systemd_service:
+        name: cloudforge-nat
+        daemon_reload: '{{ cloudforge_nat_service.changed }}'
+        enabled: true
+        state: "{{ 'restarted' if cloudforge_nat_script.changed or cloudforge_nat_service.changed else 'started' }}"
+
+- name: Deploy the backend services
+  hosts: backends
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    cloudforge_container: 'cloudforge-{{ cloudforge_service }}'
+    cloudforge_repository: '{{ cloudforge_project }}-{{ cloudforge_service }}'
+    cloudforge_port: '8080:8080'
+    cloudforge_environment: |
+      APP_ENVIRONMENT=Production
+  tasks:
+    - name: Prepare Docker
+      ansible.builtin.import_tasks: tasks/docker.yml
+
+    - name: Deploy service image
+      ansible.builtin.import_tasks: tasks/container.yml
+
+    - name: Wait for the backend API
+      ansible.builtin.uri:
+        url: 'http://127.0.0.1:8080/api/{{ cloudforge_service }}'
+      register: cloudforge_probe
+      until: cloudforge_probe.status == 200
+      retries: 10
+      delay: 2
+
+- name: Deploy the public Nginx frontend
+  hosts: frontend
+  become: true
+  gather_facts: false
+  vars:
+    cloudforge_container: cloudforge
+    cloudforge_repository: '{{ cloudforge_project }}'
+    cloudforge_port: '80:80'
+    cloudforge_environment: |
+      STATUS_UPSTREAM={{ hostvars['status'].ansible_host }}:8080
+      DEPLOYMENT_UPSTREAM={{ hostvars['deployment'].ansible_host }}:8080
+  tasks:
+    - name: Deploy frontend image
+      ansible.builtin.import_tasks: tasks/container.yml
+
+    - name: Check the site and APIs through Nginx
+      ansible.builtin.uri:
+        url: 'http://127.0.0.1{{ item }}'
+      loop: ['/', '/api/status', '/api/deployment']
+      register: cloudforge_probe
+      until: cloudforge_probe.status == 200
+      retries: 10
+      delay: 2

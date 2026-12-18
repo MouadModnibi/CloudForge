@@ -1,0 +1,14 @@
+[Unit]
+Description=CloudForge private subnet IPv4 forwarding
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cloudforge-nat
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

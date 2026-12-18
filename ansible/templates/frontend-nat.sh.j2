@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+
+subnet={{ cloudforge_private_cidr | quote }}
+interface=$(ip -4 route show default | awk 'NR == 1 { print $5 }')
+test -n "$interface"
+
+printf 'net.ipv4.ip_forward = 1\n' > /etc/sysctl.d/90-cloudforge-nat.conf
+sysctl -q -p /etc/sysctl.d/90-cloudforge-nat.conf
+
+ensure_rule() {
+    local table=$1 chain=$2
+    shift 2
+    if ! iptables -w -t "$table" -C "$chain" "$@"; then
+        iptables -w -t "$table" -I "$chain" "$@"
+    fi
+}
+
+ensure_rule nat POSTROUTING -s "$subnet" -o "$interface" -j MASQUERADE
+ensure_rule filter DOCKER-USER -s "$subnet" -o "$interface" -p tcp -m multiport --dports 80,443 -j ACCEPT
+ensure_rule filter DOCKER-USER -d "$subnet" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT

@@ -48,62 +48,95 @@ jobs:
         run: npm audit --audit-level=high
 
   docker:
-    name: Build Docker image
+    name: Build ${{ matrix.image }}
     needs: [build, audit]
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - image: cloudforge
+            dockerfile: Dockerfile
+            service: frontend
+          - image: cloudforge-status
+            dockerfile: services/Dockerfile
+            service: status
+          - image: cloudforge-deployment
+            dockerfile: services/Dockerfile
+            service: deployment
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Build Docker image
-        run: docker build -t cloudforge:${{ github.sha }} .
+        env:
+          IMAGE: ${{ matrix.image }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          SERVICE: ${{ matrix.service }}
+        run: |
+          args=()
+          if [[ "$SERVICE" != frontend ]]; then
+            args+=(--build-arg "SERVICE=$SERVICE")
+            args+=(--build-arg "RELEASE_VERSION=$(node -p "require('./package.json').version")")
+            args+=(--build-arg "RELEASE_SHA=$GITHUB_SHA")
+          fi
+          docker build "${args[@]}" -f "$DOCKERFILE" -t "$IMAGE:$GITHUB_SHA" .
 
       - name: Save Docker image
-        run: docker image save --output cloudforge-image.tar cloudforge:${{ github.sha }}
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: docker image save --output image.tar "$IMAGE:$GITHUB_SHA"
 
       - name: Upload Docker image
         uses: actions/upload-artifact@v4
         with:
-          name: cloudforge-image
-          path: cloudforge-image.tar
+          name: image-${{ matrix.image }}
+          path: image.tar
           if-no-files-found: error
           overwrite: true
 
   trivy:
-    name: Scan Docker image with Trivy
+    name: Scan ${{ matrix.image }} with Trivy
     needs: docker
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: [cloudforge, cloudforge-status, cloudforge-deployment]
 
     steps:
       - name: Download Docker image
         uses: actions/download-artifact@v4
         with:
-          name: cloudforge-image
+          name: image-${{ matrix.image }}
 
       - name: Scan for image vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
-          input: ${{ github.workspace }}/cloudforge-image.tar
+          input: ${{ github.workspace }}/image.tar
           scanners: vuln
           exit-code: '0'
 
   publish:
-    name: Publish to Amazon ECR
+    name: Publish images to Amazon ECR
     needs: trivy
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       id-token: write
 
     steps:
-      - name: Download Docker image
+      - name: Download Docker images
         uses: actions/download-artifact@v4
         with:
-          name: cloudforge-image
+          pattern: image-cloudforge*
+          path: images
 
-      - name: Load Docker image
-        run: docker image load --input cloudforge-image.tar
+      - name: Load Docker images
+        run: |
+          for image in cloudforge cloudforge-status cloudforge-deployment; do
+            docker image load --input "images/image-$image/image.tar"
+          done
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -112,18 +145,18 @@ jobs:
           aws-region: eu-north-1
 
       - name: Login to Amazon ECR
+        id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Push image to Amazon ECR
+      - name: Push images to Amazon ECR
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
-          docker tag cloudforge:${{ github.sha }} \
-            845322644846.dkr.ecr.eu-north-1.amazonaws.com/cloudforge:${{ github.sha }}
-
-          docker tag cloudforge:${{ github.sha }} \
-            845322644846.dkr.ecr.eu-north-1.amazonaws.com/cloudforge:latest
-
-          docker push \
-            845322644846.dkr.ecr.eu-north-1.amazonaws.com/cloudforge:${{ github.sha }}
-
-          docker push \
-            845322644846.dkr.ecr.eu-north-1.amazonaws.com/cloudforge:latest
+          for image in cloudforge cloudforge-status cloudforge-deployment; do
+            docker tag "$image:$GITHUB_SHA" "$REGISTRY/$image:$GITHUB_SHA"
+            docker push "$REGISTRY/$image:$GITHUB_SHA"
+          done
+          for image in cloudforge cloudforge-status cloudforge-deployment; do
+            docker tag "$image:$GITHUB_SHA" "$REGISTRY/$image:latest"
+            docker push "$REGISTRY/$image:latest"
+          done
